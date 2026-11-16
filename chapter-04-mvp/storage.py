@@ -5,9 +5,9 @@ through save_user, save_roast, get_roasts, and ensure_storage. When a
 later chapter swaps CSV for a real database, this file's internals get
 rewritten and these four signatures don't move.
 
-Concurrent writes and ephemeral hosting storage are known, intentional
-limitations of this chapter's data layer -- see the chapter README's
-"Known limitations" section.
+Local exercise only: use synthetic records. The hosted demo keeps history
+in its active session and does not import this module. CSV is not durable
+hosted storage and email labels are not authenticated ownership.
 """
 
 import csv

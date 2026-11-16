@@ -1,127 +1,74 @@
-"""ResumeRoast v1 -- the five-node journey from Chapter 2, in Streamlit.
-
-Node 1: LANDING
-Node 2: AUTH
-Node 3: HOME
-Node 4: INPUT
-Node 5: OUTPUT
-
-Each node below is one stage of that journey, in order, with no
-branches back to an earlier node. The comments are the same five names
-as the journey map -- this file's structure is that map, transcribed.
-"""
-
-import re
-
+"""Five nodes, with session-only history for the invited synthetic-data demo."""
+import hmac
+import logging
+import uuid
+from datetime import datetime, timezone
 import streamlit as st
-
-from config import MAX_PAGES
-from ingest import IngestError, extract_resume_text
+from config import MAX_ROLE_CHARS
+from demo_budget import DemoBudget
 from roast import RoastError, create_client, is_resume, parse_score, roast_resume
-from storage import get_roasts, save_roast, save_user
-
-MAX_ROLE_CHARS = 100
-_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+from ingest import IngestError, extract_resume_text
 
 st.set_page_config(page_title="ResumeRoast", page_icon="🔥")
 
-
 @st.cache_resource
-def _client():
-    """Create the OpenAI client once per app process, from Streamlit secrets."""
-    try:
-        api_key = st.secrets.get("OPENAI_API_KEY")
-    except Exception:
-        api_key = None
-    if not api_key:
-        return None
-    return create_client(api_key)
-
-
-client = _client()
+def resources():
+    return create_client(st.secrets["OPENAI_API_KEY"]), DemoBudget()
 
 # ---- Node 1: LANDING ----
 st.title("ResumeRoast 🔥")
-st.subheader(
-    "Find out exactly what a recruiter thinks of your resume - "
-    "before you send it. Brutal, specific, instant."
-)
+st.subheader("Find unclear resume bullets and get specific suggestions.")
+st.info("Invited demo: use only the supplied synthetic resumes. Feedback lasts only for this active session; refreshing or restarting can clear it.")
 
-if client is None:
-    st.error(
-        "This app is missing its OPENAI_API_KEY secret. If you're running "
-        "locally, copy .streamlit/secrets.example.toml to "
-        ".streamlit/secrets.toml and add your key."
-    )
-    st.stop()
-
-# ---- Node 2: AUTH ----
-if "email" not in st.session_state:
-    email_input = st.text_input("Your email to get started:")
-    st.caption("This just associates your roasts with you -- it isn't a password.")
+# ---- Node 2: AUTH / SESSION START ----
+# A shared demo code controls access; it does not verify a person's identity.
+if not st.session_state.get("demo_admitted"):
+    code = st.text_input("Demo access code", type="password")
+    consent = st.checkbox("I will use only synthetic resume data in this demo.")
     if st.button("Start roasting"):
-        if _EMAIL_RE.match(email_input.strip()):
-            st.session_state.email = email_input.strip().lower()
-            save_user(st.session_state.email)
+        expected = st.secrets.get("DEMO_ACCESS_CODE", "")
+        if not expected:
+            st.error("The demo operator must configure an access code.")
+        elif consent and hmac.compare_digest(code.encode(), expected.encode()):
+            st.session_state.demo_admitted = True
+            st.session_state.session_id = uuid.uuid4().hex
+            st.session_state.history = []
             st.rerun()
         else:
-            st.warning("Please enter a valid email address.")
+            st.error("Check the demo code and synthetic-data acknowledgement.")
     st.stop()
 
-st.caption(f"Signed in as **{st.session_state.email}**")
-if st.button("Use another email / start over"):
-    del st.session_state["email"]
-    st.rerun()
-
 # ---- Node 3: HOME ----
-history = get_roasts(st.session_state.email)
-if history:
-    st.write(f"You have **{len(history)}** previous roast(s).")
-    for record in reversed(history):
-        label = (
-            f"{record['target_role']} - scored {record['score']}/10 "
-            f"on {record['created_at'][:10]}"
-        )
-        with st.expander(label):
-            st.markdown(record["roast_text"])
-else:
-    st.info("No roasts yet -- upload your resume below to get your first one.")
+# Never load another visitor's CSV records from an email supplied in the UI.
+for r in reversed(st.session_state.history):
+    with st.expander(f"{r['target_role']} - scored {r['score']}/10"):
+        st.markdown(r["roast_text"])
 
 # ---- Node 4: INPUT ----
-st.divider()
-uploaded = st.file_uploader("Upload your resume (PDF)", type=["pdf"])
-role = st.text_input(
-    "Target role (e.g., Senior Data Analyst)",
-    max_chars=MAX_ROLE_CHARS,
-)
-st.caption(f"PDF only, up to {MAX_PAGES} pages.")
-
-role_clean = role.strip()
+uploaded = st.file_uploader("Upload a synthetic resume (PDF)", type=["pdf"], max_upload_size=2)
+role = st.text_input("Target role (e.g., Senior Data Analyst)", max_chars=MAX_ROLE_CHARS)
 
 # ---- Node 5: OUTPUT ----
-if uploaded and role_clean and st.button("Roast it 🔥"):
+if uploaded and st.button("Roast it 🔥"):
     try:
+        role_clean = role.strip()
+        if not role_clean or len(role_clean) > MAX_ROLE_CHARS:
+            raise IngestError(f"Enter a role title of 1-{MAX_ROLE_CHARS} characters.")
+        client, budget = resources()
         with st.spinner("Reading your resume..."):
             text = extract_resume_text(uploaded)
-            if not is_resume(client, text):
-                st.error(
-                    "That doesn't look like a resume. Please upload your "
-                    "actual resume as a PDF."
-                )
-                st.stop()
-
-        with st.spinner(f"Roasting against '{role_clean}' expectations..."):
-            result = roast_resume(client, text, role_clean)
-
-        score = parse_score(result)
-        save_roast(st.session_state.email, role_clean, score, result)
-        st.markdown(result)
-
-    except IngestError as exc:
+            if not is_resume(client, text, budget.reserve):
+                raise IngestError("The automatic check did not recognize this as a resume. Try a simpler text export; ask the operator to inspect repeated false rejections.")
+        with st.spinner("Preparing a specific critique..."):
+            result = roast_resume(client, text, role_clean, budget.reserve)
+        record = dict(target_role=role_clean, score=parse_score(result),
+                      roast_text=result, created_at=datetime.now(timezone.utc).isoformat())
+        st.session_state.history.append(record)
+        st.session_state.latest_result = result
+    except (IngestError, RoastError) as exc:
         st.error(str(exc))
-    except RoastError as exc:
-        st.error(str(exc))
-    except Exception:
-        st.error("Something went wrong on our end. Please try again in a moment.")
-elif uploaded and not role_clean:
-    st.warning("Please enter a target role before roasting.")
+    except Exception as exc:
+        logging.getLogger(__name__).warning("Demo failure: type=%s", type(exc).__name__)
+        st.error("The demo could not finish. Please ask the operator to check it.")
+if "latest_result" in st.session_state:
+    st.markdown(st.session_state.latest_result)

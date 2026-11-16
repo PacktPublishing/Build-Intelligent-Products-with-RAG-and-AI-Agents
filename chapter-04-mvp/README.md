@@ -1,175 +1,92 @@
 # Chapter 4: Building the MVP
 
-## What you build
+ResumeRoast is an invited synthetic-data demo. It critiques extracted resume text for a target role and returns a validated 1–10 coaching score and Markdown critique. It does not predict interviews or assess the original PDF layout.
 
-ResumeRoast v1: a Streamlit app where a job seeker uploads a resume PDF and a target role, and gets back a 1–10 score with a brutally specific, section-by-section critique that quotes their actual resume.
+The eight-box contract is in [resumeroast-prd.md](resumeroast-prd.md). This chapter deliberately uses no retrieval database or agent. Chapter 5 teaches local rubric retrieval; Chapter 6 teaches bounded model-directed tools. A known sequence of API calls alone does not need an agent.
 
-## Product version
+## Data boundary
 
-ResumeRoast v1: Wrapper MVP
+The hosted UI collects no email and does not load CSV records by an address supplied by a visitor. Each active Streamlit session has its own history and full critique bodies. Ordinary widget reruns retain feedback; browser refresh, a new session, or an app restart can clear it. This is stated in the UI. Use only the supplied synthetic fixtures.
 
-The scope contract for this version is [resumeroast-prd.md](resumeroast-prd.md) — a filled-in copy of [prd-template.md](prd-template.md). Read it first; every file below exists to serve one of its eight boxes.
+`storage.py` remains a separate local CSV exercise with fictional email labels. It is not imported by the hosted app. Verified accounts, durable storage, ownership checks, and retention/deletion behavior must arrive together before a release collects real resumes or promises cross-session history; see Chapter 7.
 
-## What this chapter adds
+## Install
 
-- Streamlit interface
-- Core LLM action
-- PDF ingestion
-- Validation
-- CSV data layer
-- Grounded prompt
-- Smoke tests
-- Public deployment
-
-## What is deliberately not included
-
-- **No RAG.** Everything the roast needs (the resume, the role, the model's trained judgment) fits in a single prompt — there's no corpus to retrieve from yet.
-- **No vector database.** Same reason: nothing here needs to be *found*, only sent.
-- **No agent.** The product only generates text; it doesn't take actions like fetching a job posting (that's Chapter 5).
-- **No production database.** Two CSV files are the entire data layer until real users make that untenable (Chapter 7).
-- **No real authentication.** Email capture identifies a user across visits; it is not a password and isn't described as one.
-- **No OCR.** Scanned/image-only PDFs get a clear refusal message instead of a hallucinated critique.
-
-## Build order
-
-1. Environment and skeleton
-2. Core action
-3. Input pipeline
-4. Data layer
-5. Five-node Streamlit journey
-6. Prompt hardening
-7. Smoke testing
-8. Deployment
-
-## Files
-
-| File | Role in the chapter |
-|---|---|
-| `app.py` | Five-node Streamlit journey |
-| `config.py` | Model names and usage limits |
-| `roast.py` | Core AI action |
-| `prompts.py` | Production system prompt |
-| `ingest.py` | PDF extraction and validation |
-| `storage.py` | CSV data boundary |
-| `scripts/run_core_action.py` | Test the engine without the UI |
-| `scripts/run_smoke_tests.py` | Run all five prompt smoke tests |
-| `scripts/verify_setup.py` | Confirm the environment is ready, with no API spend |
-
-## Before you begin
-
-- Python 3.11+
-- Git
-- An OpenAI API key
-- $5 of test credit (the manuscript's napkin math puts this chapter's entire cost well under that)
-- A virtual environment (instructions below)
-
-## Installation
-
-First, confirm your `python3` actually resolves to 3.11 or later — many machines still default to an older system Python:
-
-```bash
-python3 --version
-```
-
-If that prints something below 3.11, install a newer Python (from [python.org](https://python.org), `pyenv`, or `brew install python@3.12`) and use that binary — for example `python3.12` — in place of `python3` below.
-
-**macOS / Linux:**
+Use Python 3.12 locally and in Community Cloud. Check current package support before changing that version.
 
 ```bash
 cd chapter-04-mvp
-python3 -m venv .venv
+python3.12 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-**Windows:**
+On Windows, use `py -3.12 -m venv .venv` and `.venv\Scripts\activate` instead. Confirm the active environment with `python --version`.
 
-```bat
-cd chapter-04-mvp
-python -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements.txt
-```
+## Configure
 
-## Configure your API key
+Copy `.streamlit/secrets.example.toml` to `.streamlit/secrets.toml` and set both `OPENAI_API_KEY` and a long random `DEMO_ACCESS_CODE`. Never commit this file. Share the demo code privately with invited testers. The code restricts admission; it does not authenticate a person or authorize stored-record access.
 
-1. Copy `.streamlit/secrets.example.toml` to `.streamlit/secrets.toml`.
-2. Open it and replace the placeholder with your real OpenAI API key.
-3. Never commit `secrets.toml` — the repository's `.gitignore` already excludes it, but double-check before every push.
-
-## Run the core action first
+Core functions accept an injected client and do not import Streamlit. For terminal calls, set `OPENAI_API_KEY` in your local environment without committing it or posting it in logs. Then run:
 
 ```bash
-export OPENAI_API_KEY=sk-...   # Windows: set OPENAI_API_KEY=sk-...
+python test_roast.py
 python scripts/run_core_action.py --pdf smoke-tests/duty-lister-resume.pdf --role "Marketing Manager"
 ```
 
-This deliberately tests the product's uncertain core — whether the prompt produces a roast worth paying for — before wrapping it in a UI. The interface is a solved problem; the prompt is not.
+These commands make billed requests. The second runs both the heuristic check and the critique when accepted. `test_roast.py` isolates the critique call.
 
-## Run the application
+## Models and budgets
+
+`config.py` contains `gpt-5.4` and `gpt-5.4-mini` as documented examples, not benchmark winners or a guarantee of account access. Check [the critique model](https://developers.openai.com/api/docs/models/gpt-5.4) and [the check model](https://developers.openai.com/api/docs/models/gpt-5.4-mini), supported settings, current rates, and your account before testing another configuration. The examples use reasoning effort `none`; enabling reasoning requires checking the shared reasoning-and-visible-output budget.
+
+Every API request has a tokenizer content check with a schema/framing reserve, an output cap, a 45-second timeout, and no automatic retries. Provider usage metadata is logged without resume content. Estimate the full action by summing the check and critique calls, including billable reasoning where applicable; a single critique-call illustration is not the whole unit cost.
+
+In the hosted UI, `demo_budget.py` reserves one slot before every paid attempt, under a lock shared by sessions through `st.cache_resource`. The default is 20 attempted calls per process lifetime. Refreshing a visitor session does not reset it; restarting or rebuilding the process does. It is a small-demo admission limit, not a durable monetary cap or protection across replicas. Monitor the provider dashboard against the test budget, pause access at the threshold, and review spend before any restart. Do not reset merely to bypass the limit. No production rate limiter or billing enforcement is claimed.
+
+## Run and verify
 
 ```bash
 streamlit run app.py
+python scripts/verify_review_fixes.py
+python scripts/verify_demo_session.py
+python scripts/run_smoke_tests.py
 ```
 
-## Follow the five nodes
+The two verification scripts use synthetic and mocked input with no live API calls. They cover parser refusals, bounds, strict boolean/score parsing, completion/refusal handling, fabricated quotes, atomic admission, and UI admission/session/rerun behavior. The smoke runner is a free dry run by default.
 
-1. Landing
-2. Auth
-3. Home
-4. Input
-5. Output
-
-## Run the smoke tests
+For actual model-quality review:
 
 ```bash
-python scripts/run_smoke_tests.py            # dry run, prints what would run, no cost
-python scripts/run_smoke_tests.py --live      # real API calls, real (small) cost
+python scripts/run_smoke_tests.py --live
 ```
 
-The dry run (no flags) makes no API calls and costs nothing — it just prints which fixtures and roles would run, so you can sanity-check the mapping for free. Pass `--live` to actually run all five resumes through the model. Results are saved to `smoke-tests/results/`, which is gitignored — read them against the checklist the script prints at the end, and against `smoke-tests/expected-behaviour.md`.
+Read every output against `smoke-tests/expected-behaviour.md`. Include a fixture containing conflicting instructions, a multi-column export, repeated runs for score stability, and a small human comparison. A schema does not guarantee truth, the correctness of a criticism, or injection resistance. Rerun the same set after prompt edits and record results in `prompt_log.md`. Offline tests do not establish live model quality.
 
-If you change the prompt in response to something a smoke test caught, record it in [prompt-development/prompt-log.md](prompt-development/prompt-log.md) — what failed, what you changed, what happened — so a fix for one fixture doesn't silently regress another.
+The PDF pipeline rejects oversized bytes before parsing, then encrypted/corrupt PDFs, too many pages, oversized decoded streams, too little extracted text, and over-length text. It preserves available newlines and never silently truncates later experience. Small limits reduce exposure; pypdf parsing and decompression are not hard CPU/memory sandboxing. This invited synthetic-data demo is not a hostile-file upload service.
 
-## Pre-push security audit
+## Git and deployment
 
-Do this **before** you push, not after:
+Create the GitHub repository or fork before adding its remote. For the whole book repository, deploy `chapter-04-mvp/app.py`; a standalone project with these files at its root uses `app.py`.
+
+Before pushing, install [Gitleaks](https://github.com/gitleaks/gitleaks) using its official instructions and review staged changes locally:
 
 ```bash
+git add .
 git status
 git diff --cached
+git ls-files .venv data .streamlit/secrets.toml
 git log --all --oneline -- .streamlit/secrets.toml
+gitleaks git --log-opts="--all" --redact .
+git diff --cached --no-ext-diff | gitleaks stdin --redact
 ```
 
-Confirm no `.venv`, no `data/*.csv`, and no `secrets.toml` are staged. If the last command returns anything at all, your key is in Git history — removing the file in a new commit doesn't remove it from history. Revoke that key in your provider dashboard immediately and generate a fresh one.
+At the book-repository root, also check `chapter-04-mvp/data` and `chapter-04-mvp/.streamlit/secrets.toml`. `.gitignore` does not remove tracked files; a known-path history check is not a full audit. Revoke exposed keys before remediation and never share raw secret values. Scanners also require review and may miss secrets.
 
-## Deploy
+1. Push your reviewed code to GitHub.
+2. Open [Community Cloud](https://share.streamlit.io), choose **Create app**, and enter the repository, branch, and correct entrypoint.
+3. In **Advanced settings**, select Python 3.12 and paste the two local secret entries. Save, then deploy.
+4. Check the generated `streamlit.app` URL on another device using the demo code and synthetic fixture.
+5. Confirm full feedback survives an ordinary widget rerun and a fresh session has no earlier history.
 
-1. Push this repository — the whole repository you cloned, not just the `chapter-04-mvp` folder on its own — to GitHub (or your fork of it).
-2. Go to [share.streamlit.io](https://share.streamlit.io) and sign in with GitHub.
-3. Choose **Create app**, pick your repository, the `main` branch, and `chapter-04-mvp/app.py` as the entrypoint. Streamlit Cloud installs from the `requirements.txt` next to that entrypoint, so nothing extra is needed for it to find `chapter-04-mvp/requirements.txt`.
-4. Open **Advanced settings** before deploying and paste the contents of your local `secrets.toml` into the Secrets field.
-5. Deploy, and watch the build log: environment created, requirements installed, app started.
-
-## Known limitations
-
-- CSV writes are not concurrency-safe.
-- CSV persistence may disappear on Streamlit Community Cloud (its filesystem is ephemeral and resets on redeploys).
-- Email entry is not real authentication.
-- Scanned/image-only PDFs are unsupported.
-- Resume feedback is inherently subjective.
-- Model names and prices change on the provider's schedule, not this book's.
-- `ROAST_MODEL` defaults to a reasoning model, which spends part of its output budget on hidden reasoning before writing the critique. If you swap in a different model, check `config.py`'s comment on `ROAST_REASONING_EFFORT` — reasoning models need it set, non-reasoning models need it set to `None`.
-- No rate limiting.
-- No durable database (the stack commitment's graduation trigger is Supabase, once strangers are using the live URL regularly, that's Chapter 7's work).
-- No production monitoring.
-
-## Done when
-
-- A stranger can open the public URL, enter an email, upload a PDF resume, enter a target role, and receive a grounded critique without any help from you.
-- Returning with the same email shows previous roasts, while local persistence remains available.
-- Testing for this chapter stays within the intended cost budget (well under $5).
-
-## Next chapter
-
-Chapter 5 gives ResumeRoast an agent layer and job-posting interaction — but only once this MVP has earned it. Nothing about that layer is implemented here.
+All three invited testers must complete the core action unaided after any fixes. Two out of three does not meet this version's criterion. Classify failures by UI or backend cause, fix that path, repeat affected sessions, and rerun regressions. Verify actual usage for both calls and pause before exceeding the operator's test budget.

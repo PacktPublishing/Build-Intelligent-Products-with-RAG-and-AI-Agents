@@ -158,7 +158,7 @@ def main() -> int:
         "judgment call, and this script only gets you the outputs to judge."
     )
 
-    return 0
+    return 1 if any(r.get("error") or r.get("score_error") for r in results) else 0
 
 
 if __name__ == "__main__":

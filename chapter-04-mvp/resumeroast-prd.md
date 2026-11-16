@@ -1,39 +1,37 @@
-# ResumeRoast v1 — one-page PRD
+# ResumeRoast v1 scope contract
 
-## 1. One-liner
+## 1 One-liner
 
-It scores and critiques a resume for job seekers so they can understand exactly what's holding them back from getting interviews.
+It critiques a resume for job seekers so they can identify unclear bullets and improve evidence of role-relevant experience.
 
-## 2. User
+## 2 User
 
-Active job seekers, mid-application-cycle, who have sent out applications and heard silence, and don't know why.
+Active job seekers who need specific feedback. This release is evaluated by invited testers using synthetic examples, before collecting real resumes.
 
-## 3. Problem evidence
+## 3 Problem evidence
 
-- Competitor gap: existing tools are keyword-mechanical; human coaches cost $100+ and take days.
-- Interview signal: "brutal" came up unprompted in three of five interviews; repeated phrase "I have no idea if it's even good."
-- Demand: live waitlist signups, r/resumes posting volume, rising search trends.
+Use the dated Chapter 2 research record: competitor observations, relevant interview accounts, and waitlist follow-up. The illustrative complaints and small sample are not a measured market verdict.
 
-## 4. Core action
+## 4 Core action
 
-User uploads a resume PDF and a target role; receives a 1-10 score and a brutally specific, section-by-section critique that quotes their actual resume.
+Upload one synthetic resume PDF and a short target-role title; receive a validated subjective 1–10 coaching score and a specific critique grounded in the extracted text.
 
-## 5. The five nodes
+## 5 Five nodes
 
-- **Landing:** hook and one call to action.
-- **Auth:** email capture to associate roasts with a person.
-- **Home:** list of previous roasts, or a prompt to run the first one.
-- **Input:** PDF upload plus a target role text field.
-- **Output:** score, section-by-section roast, rendered on screen and saved.
+- Landing: explain the synthetic-data and session-only boundary.
+- Auth/session: admit an invited tester with a demo code, without claiming verified identity.
+- Home: show this active session's full critiques.
+- Input: a bounded PDF and target-role title.
+- Output: validated score and critique retained through ordinary session reruns.
 
-## 6. Stack commitment
+## 6 Stack commitment
 
-A wrapper, because a strong model with the resume and role in context produces the critique the interviews demanded. Split model tiers: frontier for the roast, budget for input checking, both in config variables. Data starts as CSV, graduating to Supabase when strangers use the live URL. No vector layer until the role-rubric corpus outgrows the prompt. One roast costs about $0.024 at frontier pricing, capped by upload validation, an output token limit, and no history accumulation.
+Streamlit and one provider, with separate configured critique and resume-validity models. Python/pypdf extracts text; the budget model does not parse PDFs. The hosted app uses session-only feedback, while storage.py teaches CSV locally with fictional labels. No vector store or agent. Sum actual check and critique usage at current rates for the full action. Byte, character, role, token, output, and shared process-call limits bound the invited test. A restart resets admission; this is not a durable dollar cap.
 
-## 7. Out of scope
+## 7 Out of scope
 
-Resume rewriting. Cover letter generation. LinkedIn profile analysis. Comparing against a specific job posting URL (that's Chapter 5's agent feature, and it will be earned there). Payment. Real authentication with passwords. PDF export of the roast. Multiple resume versions per user. Any admin dashboard.
+Real resumes; verified personal accounts; cross-session history; durable hosted records; OCR; visual PDF layout assessment; cover letters; job-posting tools; payments; admin dashboards. Verified accounts and durable ownership-protected records arrive together in Chapter 7.
 
-## 8. Done when
+## 8 Done when
 
-A stranger can upload a resume on a live URL and get a roast that quotes their actual bullets, without any help from me. Returning with the same email shows previous roasts. Total spend for the chapter stays under $5.
+All three invited testers complete the core action unaided with synthetic fixtures. Full critiques survive ordinary widget reruns and remain isolated between active sessions. Refresh/restart behavior is disclosed and verified. Offline regression checks pass; repeated live fixtures and a small human comparison meet the quality bar. The operator reviews actual two-call usage, pauses access before the test budget is exceeded, and reviews it before resetting a process counter.
