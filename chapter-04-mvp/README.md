@@ -61,7 +61,7 @@ For actual model-quality review:
 python scripts/run_smoke_tests.py --live
 ```
 
-Read every output against `smoke-tests/expected-behaviour.md`. Include a fixture containing conflicting instructions, a multi-column export, repeated runs for score stability, and a small human comparison. A schema does not guarantee truth, the correctness of a criticism, or injection resistance. Rerun the same set after prompt edits and record results in `prompt_log.md`. Offline tests do not establish live model quality.
+Read every output against `smoke-tests/expected-behaviour.md`. Include a fixture containing conflicting instructions, a multi-column export, repeated runs for score stability, and a small human comparison. A schema does not guarantee truth, the correctness of a criticism, or injection resistance. Rerun the same set after prompt edits and record results in [the prompt iteration log](prompt-development/prompt-log.md). The log records the 2026-12-01 local live checks, including quote-validation refusals and remaining human/deployment checks. Offline tests do not establish live model quality.
 
 The PDF pipeline rejects oversized bytes before parsing, then encrypted/corrupt PDFs, too many pages, oversized decoded streams, too little extracted text, and over-length text. It preserves available newlines and never silently truncates later experience. Small limits reduce exposure; pypdf parsing and decompression are not hard CPU/memory sandboxing. This invited synthetic-data demo is not a hostile-file upload service.
 

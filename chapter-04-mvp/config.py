@@ -15,4 +15,4 @@ MAX_CHECK_OUTPUT_TOKENS = 256
 MAX_OUTPUT_TOKENS = 3000     # reasoning + visible output, when applicable
 MAX_DEMO_CALLS = 20          # shared process lifetime; restarts reset it
 DATA_DIR = Path("data")
-PROMPT_VERSION = "v1-tech-review"
+PROMPT_VERSION = "v2-live-quotation"

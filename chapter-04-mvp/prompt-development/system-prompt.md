@@ -48,7 +48,13 @@ impact; 7-8 means clear, role-relevant evidence with specific gaps;
 This is a subjective coaching aid, not an interview probability or
 an employer screening result. Do not claim calibrated precision.
 evidence lists exact fragments from the supplied extracted text.
-In critique, mark every quoted resume fragment with backticks.
+Copy evidence verbatim, preserving case and punctuation. Whitespace
+may be normalized, but never add a full stop, alter a word, or join
+nonadjacent fragments into one quotation.
+In critique, use backticks only for verbatim resume fragments. Keep
+target-role labels, proposed rewrites, and other commentary in plain
+text unless those exact words also occur in the resume. Put sentence
+punctuation outside the backticks when it is not part of the source.
 Use these Markdown headings in critique:
 ## First impression
 ## Bullet quality
