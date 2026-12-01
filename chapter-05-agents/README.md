@@ -1,3 +1,9 @@
+# Historical snapshot
+
+This folder predates the dedicated RAG chapter and is retained for reference.
+For the current book, use [chapter-05-rag](../chapter-05-rag/) for Chapter 5
+and [chapter-06-agents](../chapter-06-agents/) for Chapter 6.
+
 # Chapter 5: Adding the Agent Layer
 
 ## What you build

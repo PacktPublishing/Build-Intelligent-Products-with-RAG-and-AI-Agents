@@ -46,5 +46,6 @@ Model names, SDK interfaces, prices, and platform limits change on schedules the
 
 ## Repository status
 
-- **Chapters 4 and 5 — available.** ResumeRoast v1 is in [chapter-04-mvp](chapter-04-mvp/); the independently runnable v2 agent snapshot is in [chapter-05-agents](chapter-05-agents/).
-- **Chapters 6–9 — forthcoming.** Their folders will be added as the corresponding manuscripts are finalized.
+- **Chapters 4–7 are available.** Use [chapter-04-mvp](chapter-04-mvp/), [chapter-05-rag](chapter-05-rag/), [chapter-06-agents](chapter-06-agents/), and [chapter-07-production](chapter-07-production/) for the current build sequence.
+- **Chapters 8–10:** supporting code will be added where those chapters require it.
+- **Historical snapshot:** `chapter-05-agents` predates the dedicated RAG chapter. It is retained for reference and is not the Chapter 5 or Chapter 6 walkthrough. Use `chapter-05-rag` for Chapter 5 and `chapter-06-agents` for Chapter 6.

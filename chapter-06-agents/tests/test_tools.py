@@ -14,6 +14,53 @@ from tools import fetch_webpage, search_company_culture
 
 
 class ToolTests(unittest.TestCase):
+    @patch("tools._public_http_url", side_effect=lambda url: url)
+    @patch("tools.requests.get")
+    def test_oversized_stream_is_stopped_and_closed(self, get, _url):
+        reply = Mock(is_redirect=False, is_permanent_redirect=False)
+        reply.headers = {"Content-Type": "text/html"}
+        def chunks(**kwargs):
+            yield b"<html>"
+            yield b"x" * 10
+            self.fail("read past the response size limit")
+        reply.iter_content.side_effect = chunks
+        get.return_value = reply
+        with patch("tools.MAX_TOOL_RESPONSE_BYTES", 10):
+            result = fetch_webpage("https://example.com/job")
+        self.assertIn("exceeded 10 bytes", result)
+        self.assertTrue(get.call_args.kwargs["stream"])
+        self.assertEqual(get.call_args.kwargs["timeout"], (10, 10))
+        reply.close.assert_called_once()
+
+    @patch("tools._public_http_url", side_effect=lambda url: url)
+    @patch("tools.requests.get")
+    def test_read_timeout_becomes_error_and_closes_stream(self, get, _url):
+        from requests.exceptions import ReadTimeout
+        reply = Mock(is_redirect=False, is_permanent_redirect=False)
+        reply.headers = {"Content-Type": "text/html"}
+        reply.iter_content.side_effect = ReadTimeout("slow response")
+        get.return_value = reply
+        self.assertTrue(fetch_webpage("https://example.com").startswith("Tool Error:"))
+        reply.close.assert_called_once()
+
+    @patch("tools.requests.get")
+    def test_search_does_not_follow_a_redirect(self, get):
+        reply = Mock(is_redirect=True, is_permanent_redirect=False)
+        get.return_value = reply
+        self.assertIn("redirected", search_company_culture("Example"))
+        self.assertFalse(get.call_args.kwargs["allow_redirects"])
+        reply.iter_content.assert_not_called()
+        reply.close.assert_called_once()
+
+    @patch("tools.requests.get")
+    def test_search_applies_response_byte_limit(self, get):
+        reply = Mock(is_redirect=False, is_permanent_redirect=False)
+        reply.iter_content.return_value = [b"x" * 11]
+        get.return_value = reply
+        with patch("tools.MAX_TOOL_RESPONSE_BYTES", 10):
+            self.assertIn("exceeded 10 bytes", search_company_culture("Example"))
+        reply.close.assert_called_once()
+
     def test_schemas_are_strict_and_closed(self):
         self.assertEqual({tool["name"] for tool in AGENT_TOOLS}, {
             "fetch_webpage",
@@ -41,6 +88,8 @@ class ToolTests(unittest.TestCase):
         reply.headers = {"Content-Type": "text/html; charset=utf-8"}
         reply.text = "<html><script>ignore()</script><body><h1>Data Engineer</h1></body></html>"
         reply.raise_for_status.return_value = None
+        reply.encoding = "utf-8"
+        reply.iter_content.return_value = [reply.text.encode("utf-8")]
         get.return_value = reply
 
         result = fetch_webpage("https://example.com/job")
@@ -80,6 +129,8 @@ class ToolTests(unittest.TestCase):
             "</script><body>Sign in to continue</body></html>"
         )
         reply.raise_for_status.return_value = None
+        reply.encoding = "utf-8"
+        reply.iter_content.return_value = [reply.text.encode("utf-8")]
         get.return_value = reply
 
         result = fetch_webpage("https://example.com/jobs/data-engineer")
@@ -131,6 +182,8 @@ class ToolTests(unittest.TestCase):
             f"<body><script>{hydration_script}</script>Apple footer</body></html>"
         )
         reply.raise_for_status.return_value = None
+        reply.encoding = "utf-8"
+        reply.iter_content.return_value = [reply.text.encode("utf-8")]
         get.return_value = reply
 
         result = fetch_webpage(
@@ -162,6 +215,8 @@ class ToolTests(unittest.TestCase):
             "</head><body>Enable JavaScript to continue.</body></html>"
         )
         reply.raise_for_status.return_value = None
+        reply.encoding = "utf-8"
+        reply.iter_content.return_value = [reply.text.encode("utf-8")]
         get.return_value = reply
 
         result = fetch_webpage("https://example.com/jobs/data-engineer")
@@ -173,11 +228,15 @@ class ToolTests(unittest.TestCase):
     @patch("tools.requests.get")
     def test_company_search_returns_bounded_snippets(self, get):
         reply = Mock()
+        reply.is_redirect = False
+        reply.is_permanent_redirect = False
         reply.text = (
             '<div class="result"><a class="result__a">Careers</a>'
             '<span class="result__snippet">Ownership and impact.</span></div>'
         )
         reply.raise_for_status.return_value = None
+        reply.encoding = "utf-8"
+        reply.iter_content.return_value = [reply.text.encode("utf-8")]
         get.return_value = reply
 
         result = search_company_culture("Example Co")

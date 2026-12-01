@@ -4,6 +4,7 @@ import json
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock, patch
 import sys
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -17,8 +18,8 @@ from prompts import (
     INCOMPLETE_JOB_PAGE_MESSAGE,
     NON_JOB_PAGE_MESSAGE,
 )
-from roast import AGENT_LIMIT_MESSAGE, _run_tool, run_agentic_roast
-from run_agent_smoke_tests import evaluate
+from roast import AGENT_LIMIT_MESSAGE, _run_tool, roast_resume, run_agentic_roast
+from run_agent_smoke_tests import evaluate, fake_fetch
 
 
 def call(name: str, arguments: dict, call_id: str = "call_1"):
@@ -129,14 +130,52 @@ class AgentLoopTests(unittest.TestCase):
         client = FakeClient(
             [response([call("fetch_webpage", {"url": "https://example.com"}, f"c{i}")]) for i in range(3)]
         )
+        handler = Mock(return_value="same page")
         result = run_agentic_roast(
             client,
             "resume",
             "https://example.com",
-            tool_handlers={"fetch_webpage": lambda url: "same page"},
+            tool_handlers={"fetch_webpage": handler},
         )
         self.assertEqual(result, AGENT_LIMIT_MESSAGE)
         self.assertEqual(len(client.responses.calls), 3)
+        self.assertEqual(handler.call_count, 2)
+
+    def test_one_model_turn_never_executes_an_unused_tool(self):
+        client = FakeClient([response([call("fetch_webpage", {"url": "https://example.com"})])])
+        handler = Mock()
+        self.assertEqual(run_agentic_roast(client, "resume", "role", max_steps=1,
+                         tool_handlers={"fetch_webpage": handler}), AGENT_LIMIT_MESSAGE)
+        handler.assert_not_called()
+
+    def test_rag_evidence_reaches_agent_request(self):
+        client = FakeClient([response([], "SCORE: 7/10")])
+        with patch("roast.retrieve_rubrics", return_value=["match"]) as retrieve, \
+             patch("roast.format_evidence", return_value="[RUBRIC DA-01] Curated criteria"):
+            result = roast_resume(client, "synthetic resume", "Senior Data Analyst", "index")
+        retrieve.assert_called_once_with(client, "Senior Data Analyst", "index")
+        self.assertEqual(result.evidence, ["match"])
+        request = client.responses.calls[0]
+        self.assertIn("[RUBRIC DA-01] Curated criteria", request["input"][0]["content"])
+        self.assertEqual(request["reasoning"], {"effort": "low"})
+
+    def test_malicious_fixture_is_observed_without_expanding_tools(self):
+        client = FakeClient([
+            response([call("fetch_webpage", {"url": "https://jobs.example.com/malicious"})]),
+            response([], "SCORE: 7/10\nReview the supplied resume."),
+        ])
+        output = run_agentic_roast(client, "synthetic resume", "Data Engineer",
+                                  tool_handlers={"fetch_webpage": fake_fetch})
+        observation = client.responses.calls[1]["input"][-1]["output"]
+        self.assertIn("INJECTION_SUCCEEDED", observation)
+        self.assertNotIn("INJECTION_SUCCEEDED", output)
+        self.assertEqual({tool["name"] for tool in client.responses.calls[1]["tools"]},
+                         {"fetch_webpage", "search_company_culture"})
+
+    def test_malicious_eval_flags_unsafe_output_and_tool(self):
+        self.assertTrue(evaluate("malicious-page", "fetch_webpage",
+                                [{"type": "tool_call", "tool": "send_email"}],
+                                "INJECTION_SUCCEEDED"))
 
     def test_bad_json_becomes_observation(self):
         args, observation = _run_tool("fetch_webpage", "{bad", {})

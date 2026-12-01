@@ -81,6 +81,9 @@ def run_agentic_roast(client: OpenAI, resume_text: str, user_intent: str, *, evi
             trace.append({"step": step, "type": "final"})
             print(f"[agent step {step}/{max_steps}] final response")
             return text
+        if step == max_steps:
+            # There is no remaining model turn to consume another observation.
+            break
         for call in calls:
             arguments, observation = _run_tool(call.name, call.arguments, handlers)
             trace.append({"step": step, "type": "tool_call", "tool": call.name, "arguments": arguments, "observation": observation})

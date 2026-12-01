@@ -17,15 +17,25 @@ from urllib.parse import urljoin, urlsplit
 import requests
 from bs4 import BeautifulSoup
 
-from config import MAX_CHARS, MAX_TOOL_REDIRECTS, TOOL_TIMEOUT_SECONDS
+from config import MAX_CHARS, MAX_TOOL_REDIRECTS, MAX_TOOL_RESPONSE_BYTES, TOOL_TIMEOUT_SECONDS
 
 _USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36"
 )
 _SEARCH_URL = "https://lite.duckduckgo.com/lite/"
-_SEARCH_USER_AGENT = "Mozilla/5.0"
+_SEARCH_USER_AGENT = "ResumeRoastBookExample/1.0"
 _JOB_PAGE_WARNING_PREFIX = "Tool Warning: Job page detected"
+
+
+def _bounded_response_text(response: requests.Response) -> str:
+    """Read at most the configured number of decoded response bytes."""
+    body = bytearray()
+    for chunk in response.iter_content(chunk_size=16_384):
+        if len(body) + len(chunk) > MAX_TOOL_RESPONSE_BYTES:
+            raise ValueError(f"the response exceeded {MAX_TOOL_RESPONSE_BYTES} bytes")
+        body.extend(chunk)
+    return body.decode(response.encoding or "utf-8", errors="replace")
 
 
 def _plain_text(value: Any) -> str:
@@ -232,7 +242,9 @@ def _public_http_url(url: str) -> str:
 
     A read-only scraper can still expose local services if it accepts
     localhost or cloud-metadata addresses. Resolve the host before every
-    request (and after every redirect) so the tool stays on the public web.
+    request and after every redirect. This check does not pin the connection
+    to the validated address: Requests resolves DNS again. Production needs
+    an egress boundary that blocks private networks at connection time.
     """
     if not isinstance(url, str) or not url.strip():
         raise ValueError("the URL is empty")
@@ -262,6 +274,7 @@ def _public_http_url(url: str) -> str:
 
 def fetch_webpage(url: str) -> str:
     """Fetch a public webpage and return bounded job or visible text."""
+    response = None
     try:
         current_url = _public_http_url(url)
         headers = {"User-Agent": _USER_AGENT}
@@ -270,14 +283,16 @@ def fetch_webpage(url: str) -> str:
             response = requests.get(
                 current_url,
                 headers=headers,
-                timeout=TOOL_TIMEOUT_SECONDS,
+                timeout=(TOOL_TIMEOUT_SECONDS, TOOL_TIMEOUT_SECONDS),
                 allow_redirects=False,
+                stream=True,
             )
             if response.is_redirect or response.is_permanent_redirect:
                 location = response.headers.get("Location")
                 if not location:
                     raise ValueError("the webpage returned an empty redirect")
                 current_url = _public_http_url(urljoin(current_url, location))
+                response.close()
                 continue
             break
         else:
@@ -290,7 +305,7 @@ def fetch_webpage(url: str) -> str:
         ):
             raise ValueError(f"unsupported content type: {content_type.split(';', 1)[0]}")
 
-        soup = BeautifulSoup(response.text, "html.parser")
+        soup = BeautifulSoup(_bounded_response_text(response), "html.parser")
 
         # Job boards commonly keep the useful content in structured script
         # payloads. Extract those data-only formats before removing scripts;
@@ -331,10 +346,14 @@ def fetch_webpage(url: str) -> str:
         return text[:MAX_CHARS]
     except Exception as exc:
         return f"Tool Error: Could not fetch the webpage. Details: {exc}"
+    finally:
+        if response is not None:
+            response.close()
 
 
 def search_company_culture(company_name: str) -> str:
     """Return bounded public search snippets about a company's culture."""
+    response = None
     try:
         if not isinstance(company_name, str) or not company_name.strip():
             raise ValueError("the company name is empty")
@@ -351,14 +370,17 @@ def search_company_culture(company_name: str) -> str:
                     "software engineering"
                 )
             },
-            # The lightweight endpoint rejects some full browser headers
-            # with a challenge page but accepts this deliberately minimal UA.
+            # Identify the teaching client; do not try to bypass challenges.
             headers={"User-Agent": _SEARCH_USER_AGENT},
-            timeout=TOOL_TIMEOUT_SECONDS,
+            timeout=(TOOL_TIMEOUT_SECONDS, TOOL_TIMEOUT_SECONDS),
+            allow_redirects=False,
+            stream=True,
         )
+        if response.is_redirect or response.is_permanent_redirect:
+            raise ValueError("the search endpoint redirected; use a supported search API")
         response.raise_for_status()
 
-        soup = BeautifulSoup(response.text, "html.parser")
+        soup = BeautifulSoup(_bounded_response_text(response), "html.parser")
         results = []
 
         # DuckDuckGo Lite places each title in one table row and its
@@ -390,6 +412,9 @@ def search_company_culture(company_name: str) -> str:
         return (f"Public search results for {company}:\n" + "\n".join(results))[:MAX_CHARS]
     except Exception as exc:
         return f"Tool Error: Could not search for company culture. Details: {exc}"
+    finally:
+        if response is not None:
+            response.close()
 
 
 TOOL_HANDLERS = {
